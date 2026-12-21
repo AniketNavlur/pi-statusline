@@ -165,7 +165,7 @@ export default function (pi: ExtensionAPI) {
           let line2 = `${cyan}${shortCwd(ctx.cwd)}${R}`;
           const branch = footerData.getGitBranch() ?? git.branch;
           if (branch) {
-            line2 += `${DOT}${orange}∠ ${branch}${R}`;
+            line2 += `${DOT}${orange}⎇ ${branch}${R}`;
             if (git.staged > 0) line2 += ` ${green}+${git.staged}${R}`;
             if (git.modified > 0) line2 += ` ${orange}~${git.modified}${R}`;
             if (git.untracked > 0) line2 += ` ${red}?${git.untracked}${R}`;
