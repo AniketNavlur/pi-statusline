@@ -1,13 +1,17 @@
-// Per-turn usage line rendered below each assistant response.
+// Per-turn line rendered below each assistant response: status, batch tag, time, usage.
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { fmtCost, fmtK } from "./ui/format.ts";
+import { BATCH_TAG } from "./batch-status.ts";
+import { fmtCost, fmtDuration, fmtK } from "./ui/format.ts";
 import { DOT, R, dim, green, orange, red, white } from "./ui/theme.ts";
 
 export const TURN_ENTRY = "pi-statusline-turn-cache";
 // Entries saved before the rename; still rendered so old sessions keep their lines.
 export const LEGACY_TURN_ENTRY = "openrouter-turn-cache";
 
-export type TurnSnapshot = Pick<AssistantMessage, "usage" | "stopReason" | "errorMessage">;
+export type TurnSnapshot = Pick<AssistantMessage, "usage" | "stopReason" | "errorMessage"> & {
+  durationMs?: number;
+  batch?: boolean;
+};
 
 // A warning when a turn stopped abnormally (error, aborted, or length limit).
 function abnormalPart(m: TurnSnapshot): string | undefined {
@@ -34,11 +38,15 @@ function usageParts(u: AssistantMessage["usage"]): string[] {
   ];
 }
 
-// Line shown below a turn's response: warning if abnormal, then the usage breakdown if tokens were used.
+// Line shown below a turn's response: batch tag, status, elapsed time, then usage.
 export function turnText(m: TurnSnapshot): string {
   const parts: string[] = [];
+  if (m.batch) parts.push(BATCH_TAG);
   const warning = abnormalPart(m);
   if (warning) parts.push(warning);
+  else if (m.stopReason === "stop") parts.push(`${green}done${R}`);
+  else if (m.stopReason === "toolUse") parts.push(`${dim}tool call${R}`);
+  if (m.durationMs !== undefined) parts.push(`${dim}took ${R}${white}${fmtDuration(m.durationMs)}${R}`);
   if (m.usage.input + m.usage.cacheRead + m.usage.cacheWrite + m.usage.output > 0) parts.push(...usageParts(m.usage));
   return parts.join(DOT);
 }

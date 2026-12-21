@@ -12,6 +12,7 @@ import * as openrouter from "./providers/openrouter.ts";
 import type { OpenRouterUsage } from "./providers/openrouter.ts";
 import { DOT, R, blue, cyan, dim, green, orange, red, rightAligned, visibleWidth, white } from "./ui/theme.ts";
 import { LEGACY_TURN_ENTRY, TURN_ENTRY, type TurnSnapshot, turnText } from "./turn.ts";
+import { BATCH_TAG, BatchWaitTimer, isBatchModel, waitingPart } from "./batch-status.ts";
 
 // A clickable region on the first footer line, in screen columns.
 interface ClickTarget {
@@ -26,6 +27,11 @@ export default function (pi: ExtensionAPI) {
   let refreshOpenRouter: (() => void) | undefined;
   let enabled = true;
   let panelOpen = false;
+  // Timing for the per-turn line.
+  let turnStart: number | undefined;
+  // Live "waiting" timer while a batch model runs; redraws the footer each second.
+  let footerTui: { requestRender(): void } | undefined;
+  const batchWait = new BatchWaitTimer(() => footerTui?.requestRender());
 
   const refreshGit = (cwd: string) => {
     git = readGit(cwd);
@@ -76,6 +82,7 @@ export default function (pi: ExtensionAPI) {
   const install = (ctx: ExtensionContext) => {
     refreshGit(ctx.cwd);
     ctx.ui.setFooter((tui, _theme, footerData) => {
+      footerTui = tui;
       let usageRequest: Promise<void> | undefined;
       let lastRefresh = 0;
       // Set on each render: where the model name and OpenRouter label sit on line 1.
@@ -126,6 +133,8 @@ export default function (pi: ExtensionAPI) {
             });
             const level = ctx.thinkingLevel;
             if (level && level !== "off") line1 += `${dim} (${level})${R}`;
+            if (isBatchModel(model.provider, model.id)) line1 += `${DOT}${BATCH_TAG}`;
+            line1 += waitingPart(batchWait.elapsed());
           }
 
           const usage = ctx.getContextUsage();
@@ -179,14 +188,26 @@ export default function (pi: ExtensionAPI) {
     if (enabled) install(ctx);
   });
 
-  // Keep working-tree counts fresh around each turn.
-  pi.on("turn_start", async (_event, ctx) => refreshGit(ctx.cwd));
+  // Keep working-tree counts fresh around each turn, and time each turn.
+  pi.on("turn_start", async (_event, ctx) => {
+    refreshGit(ctx.cwd);
+    turnStart = Date.now();
+    // Batch turns wait for minutes; the wait timer keeps the footer countdown moving.
+    if (isBatchModel(ctx.model?.provider, ctx.model?.id)) batchWait.start(turnStart);
+  });
   pi.on("turn_end", async (event, ctx) => {
     refreshGit(ctx.cwd);
     refreshOpenRouter?.();
+    batchWait.stop();
     const m = event.message;
     if (!enabled || m.role !== "assistant") return;
-    const snapshot: TurnSnapshot = { usage: m.usage, stopReason: m.stopReason, errorMessage: m.errorMessage };
+    const snapshot: TurnSnapshot = {
+      usage: m.usage,
+      stopReason: m.stopReason,
+      errorMessage: m.errorMessage,
+      durationMs: turnStart !== undefined ? Date.now() - turnStart : undefined,
+      batch: isBatchModel(m.provider, m.model),
+    };
     if (turnText(snapshot)) pi.appendEntry<TurnSnapshot>(TURN_ENTRY, snapshot);
   });
 
