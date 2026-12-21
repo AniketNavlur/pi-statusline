@@ -49,8 +49,6 @@ export class InfoPanel implements Component {
     return [
       `${dim}╭─${R} ${title} ${dim}${"─".repeat(fill)}╮${R}`,
       ...this.getRows().map(edge),
-      `${dim}├${"─".repeat(inner + 2)}┤${R}`,
-      edge(`${dim}esc to close${R}`),
       `${dim}╰${"─".repeat(inner + 2)}╯${R}`,
     ];
   }
