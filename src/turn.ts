@@ -1,0 +1,44 @@
+// Per-turn usage line rendered below each assistant response.
+import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { fmtCost, fmtK } from "./ui/format.ts";
+import { DOT, R, dim, green, orange, red, white } from "./ui/theme.ts";
+
+export const TURN_ENTRY = "pi-statusline-turn-cache";
+// Entries saved before the rename; still rendered so old sessions keep their lines.
+export const LEGACY_TURN_ENTRY = "openrouter-turn-cache";
+
+export type TurnSnapshot = Pick<AssistantMessage, "usage" | "stopReason" | "errorMessage">;
+
+// A warning when a turn stopped abnormally (error, aborted, or length limit).
+function abnormalPart(m: TurnSnapshot): string | undefined {
+  const stop = m.stopReason;
+  if (stop !== "error" && stop !== "aborted" && stop !== "length") return undefined;
+  const label = stop === "error" && m.errorMessage ? `error: ${m.errorMessage.replace(/\s+/g, " ").slice(0, 60)}` : stop;
+  return `${stop === "error" ? red : orange}${label}${R}`;
+}
+
+// Token breakdown, HIT/MISS, and cost of one turn.
+function usageParts(u: AssistantMessage["usage"]): string[] {
+  const turn = u.cacheRead > 0 ? `${green}HIT${R}` : `${red}MISS${R}`;
+  const field = (name: string, value: string) => `${dim}${name} ${R}${white}${value}${R}`;
+  const fields: [string, number][] = [
+    ["input", u.input],
+    ["cacheRead", u.cacheRead],
+    ["cacheWrite", u.cacheWrite],
+    ["output", u.output],
+  ];
+  return [
+    ...fields.filter(([, n]) => n > 0).map(([name, n]) => field(name, fmtK(n))),
+    turn,
+    `${orange}${fmtCost(u.cost.total)}${R}`,
+  ];
+}
+
+// Line shown below a turn's response: warning if abnormal, then the usage breakdown if tokens were used.
+export function turnText(m: TurnSnapshot): string {
+  const parts: string[] = [];
+  const warning = abnormalPart(m);
+  if (warning) parts.push(warning);
+  if (m.usage.input + m.usage.cacheRead + m.usage.cacheWrite + m.usage.output > 0) parts.push(...usageParts(m.usage));
+  return parts.join(DOT);
+}
